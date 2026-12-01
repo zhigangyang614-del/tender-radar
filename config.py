@@ -103,8 +103,12 @@ PUSH_SETTINGS = {
     "enabled": True,
     "lookback_days": 7,     # 扫描近 N 天的公告（1/3/7/30/90/365）
     "scan_limit": 100,      # 每次扫描的公告上限
-    "max_per_run": 5,       # 每个订阅每次最多推送条数，防止刷屏
+    "max_per_run": 5,       # 每个订阅每日最多推送条数，防止刷屏
     "default_channel": "serverchan",
+    # 网站公网地址：配置后，推送里的详情链接变为可点击的绝对地址（微信可跳转）。
+    # 留空时推送仅显示正文摘要（微信点开消息即可看内容，无需公网）。
+    # 例："https://tender.example.com"
+    "public_base_url": "",
     # SendKey / token 建议存到每条订阅里，或通过环境变量注入：
     #   SERVERCHAN_KEY、PUSHPLUS_TOKEN、WECOM_BOT_KEY
 }

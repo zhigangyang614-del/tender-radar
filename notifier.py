@@ -76,12 +76,44 @@ def _match_notice(notice, sub):
     return True
 
 
-def _fmt_notice(notice):
-    return (f"- **{notice['title']}**\n"
-            f"  地区：{notice.get('province') or '-'}｜"
-            f"类型：{notice.get('notice_type') or '-'}｜"
-            f"预算：{notice.get('budget') or '-'}\n"
-            f"  发布：{notice.get('publish_date') or '-'}\n")
+def _detail_link(notice):
+    """生成可点击的详情链接：公网地址 + 相对路径。未配公网地址则返回空。"""
+    url = (notice.get("detail_url") or "").strip()
+    if not url:
+        return ""
+    base = (config.PUSH_SETTINGS.get("public_base_url") or "").rstrip("/")
+    if not base:
+        return ""
+    if url.startswith("http://") or url.startswith("https://"):
+        return url  # 采集器给的是完整外链（如官方公告）
+    return base + (url if url.startswith("/") else "/" + url)
+
+
+def _fmt_notice(notice, with_content=True):
+    """格式化单条公告：标题可点击 + 元信息 + 正文摘要。
+
+    正文直接嵌入推送，用户点开微信消息即可看具体内容，无需公网；
+    如配置了 public_base_url，标题变成可点击链接，点开跳网站详情页。
+    """
+    link = _detail_link(notice)
+    title = f"[{notice['title']}]({link})" if link else notice["title"]
+    parts = [
+        f"### {title}",
+        f"地区：{notice.get('province') or '-'}"
+        f"{('·' + notice['city']) if notice.get('city') else ''}｜"
+        f"类型：{notice.get('notice_type') or '-'}｜"
+        f"预算：{notice.get('budget') or '-'}",
+        f"采购人：{notice.get('buyer') or '-'}｜发布：{notice.get('publish_date') or '-'}",
+    ]
+    if with_content:
+        content = (notice.get("content") or "").strip()
+        if content:
+            # Server酱单条 desp 有长度限制，正文截取前 400 字
+            excerpt = content[:400] + ("……" if len(content) > 400 else "")
+            parts.append("\n" + excerpt)
+        if link:
+            parts.append(f"\n[查看完整招标信息 →]({link})")
+    return "\n".join(parts) + "\n\n---\n"
 
 
 # ---------- 微信通道 ----------
