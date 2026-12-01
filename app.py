@@ -32,6 +32,23 @@ app = Flask(__name__)
 app.config["JSON_AS_ASCII"] = False
 init_db()
 
+# 空库自动灌种子数据：沙箱部署时 data/ 目录不含本地 .db，需保证开箱有内容
+def _ensure_seed_data():
+    try:
+        from database import get_stats
+        if get_stats().get("total", 0) == 0:
+            from collectors import run_collector
+            from database import upsert_notices
+            for name, cfg in config.COLLECTOR_SETTINGS.items():
+                if cfg.get("enabled"):
+                    items = run_collector(name, count=cfg.get("count", 100))
+                    upsert_notices(items)
+    except Exception:
+        pass
+
+
+_ensure_seed_data()
+
 # 内嵌启动定时任务（可通过 config.SCHEDULER_SETTINGS["enabled"] 关闭）
 if config.SCHEDULER_SETTINGS.get("enabled", False):
     start_scheduler()
@@ -266,4 +283,6 @@ def not_found(e):
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    # 云平台通过 PORT 注入端口，必须绑定 0.0.0.0；本地默认 5000
+    port = int(os.getenv("PORT", "5000"))
+    app.run(host="0.0.0.0", port=port, debug=False)

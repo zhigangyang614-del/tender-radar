@@ -108,7 +108,7 @@ PUSH_SETTINGS = {
     # 网站公网地址：配置后，推送里的详情链接变为可点击的绝对地址（微信可跳转）。
     # 留空时推送仅显示正文摘要（微信点开消息即可看内容，无需公网）。
     # 例："https://tender.example.com"
-    "public_base_url": "",
+    "public_base_url": "https://tender-radar-68809.app.workbuddy.host",
     # SendKey / token 建议存到每条订阅里，或通过环境变量注入：
     #   SERVERCHAN_KEY、PUSHPLUS_TOKEN、WECOM_BOT_KEY
 }

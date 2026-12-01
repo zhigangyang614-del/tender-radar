@@ -168,8 +168,16 @@ def search_notices(keyword="", notice_type="", province="", industry="", invited
 
 
 def get_notice(notice_id):
+    """兼容数字 ID 与 '/detail/日期_随机号' 形式的历史 detail_url。"""
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM notices WHERE id=?", (notice_id,)).fetchone()
+        if not row:
+            # 历史种子数据的 detail_url 形如 /detail/20261201_953632，
+            # 末尾随机号对应 source_id 的种子后缀；按 detail_url / source_id 兜底反查。
+            key = str(notice_id).split("/")[-1]
+            row = conn.execute(
+                "SELECT * FROM notices WHERE detail_url LIKE ? OR source_id LIKE ? LIMIT 1",
+                (f"%/{key}", f"%{key}")).fetchone()
     return dict(row) if row else None
 
 
