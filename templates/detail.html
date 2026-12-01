@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}{{ notice.title }} - {{ site_name }}{% endblock %}
+{% block content %}
+
+<div class="notice-bar">当前位置：<a href="/">首页</a> &gt; <a href="/search/invitedBidSearch">{{ notice.notice_type }}</a> &gt; 公告详情</div>
+
+<div class="flex-row">
+  <div class="col-main">
+    <div class="detail-card">
+      <h1>{{ notice.title }}</h1>
+      <div class="detail-meta">
+        <span>发布时间：{{ notice.publish_date }}</span>
+        <span>地区：{{ notice.province }} {{ notice.city }}</span>
+        <span>来源：{{ notice.source_name }}</span>
+        <span>行业：{{ notice.industry }}</span>
+      </div>
+      <div class="detail-info">
+        <div><span class="k">公告类型：</span>{{ notice.notice_type }}</div>
+        <div><span class="k">预算金额：</span><b style="color:#e87912;">{{ notice.budget }}</b></div>
+        <div><span class="k">采购单位：</span>{{ notice.buyer }}</div>
+        <div><span class="k">代理机构：</span>{{ notice.agency }}</div>
+      </div>
+      <div class="notice-bar" style="margin-bottom:18px;">
+        本平台为信息聚合展示，招标文件（含附件）请前往原始发布平台获取：
+        <a href="{{ notice.detail_url }}" target="_blank" rel="nofollow" style="color:#0b6ec8;">{{ notice.source_name }} ↗</a>
+      </div>
+      <div class="detail-content">{{ notice.content }}</div>
+    </div>
+  </div>
+
+  <div class="col-side">
+    <div class="card">
+      <div class="card-hd"><h2>同类公告</h2></div>
+      <div class="card-bd">
+        <ul class="news-list">
+          {% for r in related if r.id != notice.id %}
+          <li><span class="dot"></span><a class="title" href="/detail/{{ r.id }}" title="{{ r.title }}">{{ r.title }}</a><span class="date">{{ r.publish_date }}</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-hd"><h2>商机订阅</h2></div>
+      <div class="card-bd" style="font-size:13px;color:#666;padding-top:14px;">
+        <p style="margin:0 0 12px;">设置关键词后，新标发布第一时间推送给你。</p>
+        <a href="/subscribe" class="btn-subscribe" style="display:block;text-align:center;">立即订阅</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

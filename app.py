@@ -1,0 +1,178 @@
+# -*- coding: utf-8 -*-
+"""招采雷达 - Flask Web 服务。
+
+路由设计与 yfbzb.com 对齐：
+  /                          首页
+  /search/invitedBidSearch   招标公告列表
+  /search/winBidSearch       中标信息列表
+  /search/procurementIntention 采购意向
+  /search/proposedProject    拟建项目
+  /detail/<id>               公告详情
+  /api/notices               JSON 接口（供二次开发）
+  /api/stats                 统计接口
+  /api/collect               手动触发采集
+  /subscribe                 订阅管理
+"""
+import os
+from datetime import datetime
+from flask import (Flask, render_template, request, jsonify, redirect,
+                   url_for, abort, Response)
+
+import config
+from database import (init_db, search_notices, get_notice, get_stats,
+                      get_latest_by_type, add_subscription, upsert_notices, log_crawl)
+from collectors import run_collector
+
+app = Flask(__name__)
+app.config["JSON_AS_ASCII"] = False
+init_db()
+
+PAGE_SIZE = 20
+
+
+@app.context_processor
+def inject_globals():
+    return {
+        "site_name": config.SITE_NAME,
+        "site_subtitle": config.SITE_SUBTITLE,
+        "site_description": config.SITE_DESCRIPTION,
+        "notice_types": config.NOTICE_TYPES,
+        "provinces": config.PROVINCES,
+        "industries": config.INDUSTRIES,
+        "now": datetime.now(),
+    }
+
+
+def _paginate_url(page):
+    args = request.args.to_dict()
+    args["pageNo"] = page
+    return url_for(request.endpoint, **args)
+
+
+def _render_list(template="list.html", fixed_type=""):
+    keyword = request.args.get("keyword", "")
+    notice_type = fixed_type or request.args.get("noticeType", "")
+    province = request.args.get("provinceId", "")
+    industry = request.args.get("industry", "")
+    invited_bid_type = request.args.get("invitedBidType", "")
+    time_type = request.args.get("timeType", "")
+    search_mode = request.args.get("searchMode", "title")
+    sort = request.args.get("sort", "date")
+    try:
+        page_no = max(1, int(request.args.get("pageNo", 1)))
+    except ValueError:
+        page_no = 1
+
+    total, rows = search_notices(
+        keyword=keyword, notice_type=notice_type, province=province,
+        industry=industry, invited_bid_type=invited_bid_type,
+        time_type=time_type, page_no=page_no, page_size=PAGE_SIZE,
+        search_mode=search_mode, sort=sort,
+    )
+    total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+    return render_template(
+        template, notices=rows, total=total, page_no=page_no,
+        total_pages=total_pages, paginate_url=_paginate_url,
+        keyword=keyword, notice_type=notice_type, province=province,
+        industry=industry, invited_bid_type=invited_bid_type,
+        time_type=time_type, search_mode=search_mode,
+        time_ranges=config.TIME_RANGES,
+        invited_bid_types=config.INVITED_BID_TYPES,
+        title_suffix=config.NOTICE_TYPES.get(notice_type, "全部招标信息"),
+    )
+
+
+@app.route("/")
+def index():
+    stats = get_stats()
+    latest = get_latest_by_type(6)
+    return render_template("index.html", stats=stats, latest=latest)
+
+
+@app.route("/search/invitedBidSearch")
+def invited_bid_search():
+    return _render_list(fixed_type=request.args.get("noticeType", ""))
+
+
+@app.route("/search/winBidSearch")
+def win_bid_search():
+    return _render_list(fixed_type="2")
+
+
+@app.route("/search/procurementIntention")
+def procurement_intention():
+    return _render_list(fixed_type="6")
+
+
+@app.route("/search/proposedProject")
+def proposed_project():
+    return _render_list(fixed_type="7")
+
+
+@app.route("/detail/<path:notice_id>")
+def detail(notice_id):
+    row = get_notice(notice_id)
+    if not row:
+        abort(404)
+    _, related = search_notices(
+        keyword=row["industry"], notice_type=row["notice_type"],
+        page_size=6)
+    return render_template("detail.html", notice=row, related=related)
+
+
+@app.route("/subscribe", methods=["GET", "POST"])
+def subscribe():
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        keywords = request.form.get("keywords", "").strip()
+        province = request.form.get("province", "")
+        types = request.form.getlist("notice_types")
+        contact = request.form.get("contact", "").strip()
+        if not name or not contact:
+            return render_template("subscribe.html", error="名称和联系方式为必填项")
+        add_subscription(name, keywords, province, types, contact)
+        return render_template("subscribe.html", success=True)
+    return render_template("subscribe.html")
+
+
+@app.route("/api/notices")
+def api_notices():
+    keyword = request.args.get("keyword", "")
+    notice_type = request.args.get("noticeType", "")
+    province = request.args.get("provinceId", "")
+    try:
+        page_no = max(1, int(request.args.get("pageNo", 1)))
+        page_size = min(100, max(1, int(request.args.get("pageSize", 20))))
+    except ValueError:
+        page_no, page_size = 1, 20
+    total, rows = search_notices(
+        keyword=keyword, notice_type=notice_type, province=province,
+        page_no=page_no, page_size=page_size)
+    return jsonify({"total": total, "pageNo": page_no, "pageSize": page_size, "list": rows})
+
+
+@app.route("/api/stats")
+def api_stats():
+    return jsonify(get_stats())
+
+
+@app.route("/api/collect", methods=["POST"])
+def api_collect():
+    name = request.json.get("collector", "seed") if request.is_json else "seed"
+    try:
+        items = run_collector(name, count=config.COLLECTOR_SETTINGS.get(name, {}).get("count", 100))
+        new = upsert_notices(items)
+        log_crawl(name, "success", len(items), new)
+        return jsonify({"ok": True, "collector": name, "total": len(items), "new": new})
+    except Exception as exc:
+        log_crawl(name, "failed", 0, 0, str(exc))
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@app.errorhandler(404)
+def not_found(e):
+    return render_template("404.html"), 404
+
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=5000, debug=True)

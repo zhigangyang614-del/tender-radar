@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}{{ site_name }} - {{ site_subtitle }}{% endblock %}</title>
+<meta name="description" content="{{ site_description }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<div class="topbar">
+  <div class="wrap topbar-inner">
+    <span>Hi，欢迎来到 {{ site_name }}</span>
+    <div class="topbar-links">
+      <a href="/">首页</a>
+      <a href="/subscribe">商机订阅</a>
+      <a href="/api/notices" target="_blank">数据接口</a>
+      <span class="sep">|</span>
+      <span class="muted">今日更新 {{ stats.today_count if stats else 0 }} 条</span>
+    </div>
+  </div>
+</div>
+
+<header class="header">
+  <div class="wrap header-inner">
+    <a href="/" class="logo">
+      <span class="logo-mark">招</span>
+      <span class="logo-text"><b>{{ site_name }}</b><small>{{ site_subtitle }}</small></span>
+    </a>
+    <form class="global-search" action="/search/invitedBidSearch" method="get">
+      <input type="hidden" name="searchMode" value="full">
+      <input type="text" name="keyword" id="globalKeyword" placeholder="请输入项目名称、行业或关键词" value="{{ keyword or '' }}">
+      <button type="submit">搜索</button>
+    </form>
+    <div class="header-side">
+      <div class="live-dot"><i></i> 数据实时更新</div>
+      <a href="/subscribe" class="btn-subscribe">订阅商机</a>
+    </div>
+  </div>
+</header>
+
+<nav class="nav">
+  <div class="wrap nav-inner">
+    <a href="/" class="active">首页</a>
+    <a href="/search/invitedBidSearch?noticeType=1">招标公告</a>
+    <a href="/search/winBidSearch">中标信息</a>
+    <a href="/search/invitedBidSearch?noticeType=3">招标变更</a>
+    <a href="/search/invitedBidSearch?noticeType=4">招标预告</a>
+    <a href="/search/procurementIntention">采购意向</a>
+    <a href="/search/proposedProject">拟建项目</a>
+    <a href="/search/invitedBidSearch?noticeType=5">候选人公示</a>
+  </div>
+</nav>
+
+<main class="main">
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <div class="footer-cols">
+      <div>
+        <h4>关于平台</h4>
+        <a href="#">关于我们</a>
+        <a href="#">数据来源</a>
+        <a href="#">免责声明</a>
+      </div>
+      <div>
+        <h4>数据服务</h4>
+        <a href="/api/notices">开放接口</a>
+        <a href="/subscribe">商机订阅</a>
+        <a href="/api/stats">市场统计</a>
+      </div>
+      <div>
+        <h4>使用帮助</h4>
+        <a href="#">搜索技巧</a>
+        <a href="#">采集器配置</a>
+        <a href="#">二次开发</a>
+      </div>
+      <div class="footer-note">
+        <h4>{{ site_name }}</h4>
+        <p>聚合公开招投标信息，仅作信息检索参考。<br>招标文件请以各官方平台发布为准。</p>
+      </div>
+    </div>
+    <div class="footer-bottom">© 2026 {{ site_name }} · 演示原型 · 数据来自公开信源聚合</div>
+  </div>
+</footer>
+
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

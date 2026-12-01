@@ -1,0 +1,61 @@
+# -*- coding: utf-8 -*-
+"""项目配置：数据源、检索参数映射、站点信息。"""
+import os
+
+BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+DATA_DIR = os.path.join(BASE_DIR, "data")
+DB_PATH = os.path.join(DATA_DIR, "tender.db")
+
+SITE_NAME = "招采雷达"
+SITE_SUBTITLE = "全国招投标与采购信息聚合平台"
+SITE_DESCRIPTION = "聚合政府采购、公共资源交易与企业采购公告，提供招标/中标/采购意向/拟建项目检索与订阅服务。"
+
+# 与乙方宝对齐的公告分类代码
+NOTICE_TYPES = {
+    "1": "招标公告",
+    "2": "中标信息",
+    "3": "招标变更",
+    "4": "招标预告",
+    "5": "候选人公示",
+    "6": "采购意向",
+    "7": "拟建项目",
+}
+NOTICE_TYPE_NAMES = {v: k for k, v in NOTICE_TYPES.items()}
+
+# 招标进度
+INVITED_BID_TYPES = {
+    "1": "正在招标",
+    "2": "已中标",
+    "3": "全部",
+    "4": "审批项目",
+}
+
+# 时间范围（天）
+TIME_RANGES = {"1": 1, "2": 3, "3": 7, "4": 30, "5": 90, "6": 365}
+
+PROVINCES = [
+    "全国", "北京", "上海", "天津", "重庆", "河北", "山西", "辽宁", "吉林", "黑龙江",
+    "江苏", "浙江", "安徽", "福建", "江西", "山东", "河南", "湖北", "湖南", "广东",
+    "海南", "四川", "贵州", "云南", "陕西", "甘肃", "青海", "内蒙古", "广西", "西藏",
+    "宁夏", "新疆", "香港", "澳门", "台湾",
+]
+
+INDUSTRIES = [
+    "房屋建筑", "市政工程", "交通运输", "医疗卫生", "教育装备", "水利工程",
+    "电力能源", "环保绿化", "弱电安防", "机械设备", "办公文教", "通讯电子",
+    "农林牧渔", "能源化工", "服装布料", "其他",
+]
+
+# 采集器开关：真实源默认关闭（有反爬/需授权），示例源开启以保证原型可运行
+COLLECTOR_SETTINGS = {
+    "seed": {"enabled": True, "count": 320},
+    "ccgp": {"enabled": False, "note": "中国政府采购网有反爬，需配置代理与限速"},
+    "ggzy": {"enabled": False, "note": "全国公共资源交易平台接口不稳定"},
+    "qianlima": {"enabled": False, "note": "商业聚合站，仅作结构参考，不采集"},
+}
+
+HTTP_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "zh-CN,zh;q=0.9",
+}

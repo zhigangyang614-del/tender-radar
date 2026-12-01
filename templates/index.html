@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}{{ site_name }} - {{ site_subtitle }}{% endblock %}
+{% block content %}
+
+<div class="stat-strip">
+  <div class="stat-box"><div class="num">{{ stats.total }}</div><div class="label">累计招标信息</div></div>
+  <div class="stat-box orange"><div class="num">{{ stats.today_count }}</div><div class="label">今日新增标讯</div></div>
+  <div class="stat-box green"><div class="num">{{ stats.by_type.get('招标公告', 0) }}</div><div class="label">招标公告</div></div>
+  <div class="stat-box purple"><div class="num">{{ stats.by_type.get('中标信息', 0) }}</div><div class="label">中标结果</div></div>
+</div>
+
+<div class="flex-row">
+  <div class="col-main">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-hd"><h2>精选标讯 · 招标信息</h2><a class="more" href="/search/invitedBidSearch">查看更多 &gt;</a></div>
+        <div class="card-bd">
+          <ul class="news-list">
+            {% for n in latest['招标公告'] %}
+            <li><span class="dot"></span><a class="title" href="/detail/{{ n.id }}" title="{{ n.title }}"><span class="badge badge-blue">{{ n.notice_type }}</span>{{ n.title }}</a><span class="date">{{ n.publish_date }}</span></li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-hd"><h2>精选标讯 · 中标信息</h2><a class="more" href="/search/winBidSearch">查看更多 &gt;</a></div>
+        <div class="card-bd">
+          <ul class="news-list">
+            {% for n in latest['中标信息'] %}
+            <li><span class="dot"></span><a class="title" href="/detail/{{ n.id }}" title="{{ n.title }}"><span class="badge badge-green">{{ n.notice_type }}</span>{{ n.title }}</a><span class="date">{{ n.publish_date }}</span></li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-hd"><h2>采购意向</h2><a class="more" href="/search/procurementIntention">查看更多 &gt;</a></div>
+        <div class="card-bd">
+          <ul class="news-list">
+            {% for n in latest['采购意向'] %}
+            <li><span class="dot"></span><a class="title" href="/detail/{{ n.id }}" title="{{ n.title }}"><span class="badge badge-orange">{{ n.notice_type }}</span>{{ n.title }}</a><span class="date">{{ n.publish_date }}</span></li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-hd"><h2>拟建项目</h2><a class="more" href="/search/proposedProject">查看更多 &gt;</a></div>
+        <div class="card-bd">
+          <ul class="news-list">
+            {% for n in latest['拟建项目'] %}
+            <li><span class="dot"></span><a class="title" href="/detail/{{ n.id }}" title="{{ n.title }}"><span class="badge badge-purple">{{ n.notice_type }}</span>{{ n.title }}</a><span class="date">{{ n.publish_date }}</span></li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd"><h2>热门行业</h2><a class="more" href="/search/invitedBidSearch">查看全部 &gt;</a></div>
+      <div class="card-bd">
+        <div class="tag-cloud">
+          {% for ind in industries %}
+          <a href="/search/invitedBidSearch?industry={{ ind }}">{{ ind }}</a>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd"><h2>最新招标动态</h2><a class="more" href="/search/invitedBidSearch">查看更多 &gt;</a></div>
+      <div class="card-bd">
+        <ul class="news-list">
+          {% for n in latest['招标公告'][:6] %}
+          <li><span class="dot"></span><a class="title" href="/detail/{{ n.id }}">[{{ n.province }}] {{ n.title }}</a><span class="date">{{ n.publish_date }}</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-side">
+    <div class="card">
+      <div class="card-hd"><h2>数据概览</h2></div>
+      <div class="card-bd">
+        <div class="chart-box">
+          <div class="chart-bars">
+            {% set maxc = stats.trend | map(attribute='c') | max if stats.trend else 1 %}
+            {% for t in stats.trend %}
+            <div class="chart-bar" style="height: {{ (t.c / maxc * 100) | int if maxc else 3 }}%" title="{{ t.publish_date }}: {{ t.c }} 条"><span>{{ t.publish_date[5:] }}</span></div>
+            {% endfor %}
+          </div>
+        </div>
+        <p class="muted" style="font-size:12px;text-align:center;margin:26px 0 4px;">近 14 日标讯发布趋势</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd"><h2>地区分布 TOP10</h2></div>
+      <div class="card-bd">
+        <ul class="rank-list">
+          {% for name, c in stats.by_province.items() %}
+          <li><span class="rank-no">{{ loop.index }}</span><a class="rank-name" href="/search/invitedBidSearch?provinceId={{ name }}">{{ name }}</a><span class="rank-num">{{ c }} 条</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd"><h2>行业分布</h2></div>
+      <div class="card-bd">
+        <ul class="rank-list">
+          {% for name, c in stats.by_industry.items() %}
+          <li><span class="rank-no">{{ loop.index }}</span><a class="rank-name" href="/search/invitedBidSearch?industry={{ name }}">{{ name }}</a><span class="rank-num">{{ c }}</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd"><h2>数据来源</h2></div>
+      <div class="card-bd">
+        <ul class="news-list">
+          {% for s in stats.sources %}
+          <li><span class="dot"></span><span class="title">{{ s.source_name }}</span><span class="date">{{ s.c }}</span></li>
+          {% endfor %}
+        </ul>
+        <p class="muted" style="font-size:11px;margin:8px 0 0;">最近采集：{{ stats.last_crawl or '未采集' }}</p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

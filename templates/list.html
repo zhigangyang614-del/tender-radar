@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}{{ title_suffix }}查询 - {{ site_name }}{% endblock %}
+{% block content %}
+
+<div class="notice-bar">当前位置：<a href="/">首页</a> &gt; {{ title_suffix }} —— 共找到 <b>{{ total }}</b> 条相关信息</div>
+
+<div class="filter-bar">
+  <div class="filter-row">
+    <span class="filter-label">公告类型</span>
+    <div class="filter-options">
+      <a href="/search/invitedBidSearch?keyword={{ keyword }}" class="{{ '' if notice_type else 'on' }}">全部</a>
+      {% for code, name in notice_types.items() %}
+      <a href="/search/invitedBidSearch?noticeType={{ code }}{{ '&keyword=' ~ keyword if keyword }}" class="{{ 'on' if notice_type == code else '' }}">{{ name }}</a>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="filter-row">
+    <span class="filter-label">地区</span>
+    <div class="filter-options">
+      <a href="?provinceId={{ '' }}{{ '&keyword=' ~ keyword if keyword }}" class="{{ 'on' if not province else '' }}">全国</a>
+      {% for p in provinces %}
+      {% if p != '全国' %}<a href="?provinceId={{ p }}{{ '&keyword=' ~ keyword if keyword }}" class="{{ 'on' if province == p else '' }}">{{ p }}</a>{% endif %}
+      {% endfor %}
+    </div>
+  </div>
+  <div class="filter-row">
+    <span class="filter-label">时间</span>
+    <div class="filter-options">
+      <a href="?timeType={{ '' }}{{ '&keyword=' ~ keyword if keyword }}" class="{{ 'on' if not time_type else '' }}">全部</a>
+      {% for code, days in time_ranges.items() %}
+      <a href="?timeType={{ code }}{{ '&keyword=' ~ keyword if keyword }}" class="{{ 'on' if time_type == code else '' }}">近{{ days }}天</a>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="filter-row">
+    <span class="filter-label">行业</span>
+    <div class="filter-options">
+      <a href="?industry={{ '' }}{{ '&keyword=' ~ keyword if keyword }}" class="{{ 'on' if not industry else '' }}">全部</a>
+      {% for ind in industries %}
+      <a href="?industry={{ ind }}{{ '&keyword=' ~ keyword if keyword }}" class="{{ 'on' if industry == ind else '' }}">{{ ind }}</a>
+      {% endfor %}
+    </div>
+  </div>
+  <form class="filter-row" method="get" style="border:0;padding-bottom:0;">
+    <span class="filter-label" style="padding-top:7px;">关键词</span>
+    <div style="flex:1;display:flex;gap:8px;">
+      <input type="text" name="keyword" value="{{ keyword }}" placeholder="输入项目名称/采购单位" style="flex:1;padding:6px 10px;border:1px solid #dfe4ec;border-radius:3px;">
+      <input type="hidden" name="searchMode" value="full">
+      {% if notice_type %}<input type="hidden" name="noticeType" value="{{ notice_type }}">{% endif %}
+      <button type="submit" style="padding:6px 18px;background:#0b6ec8;color:#fff;border:0;border-radius:3px;cursor:pointer;">搜索</button>
+    </div>
+  </form>
+</div>
+
+<div class="result-card">
+  <div class="result-hd">
+    <h1>{{ title_suffix }}</h1>
+    <span class="count">第 {{ page_no }} / {{ total_pages }} 页 · 共 {{ total }} 条</span>
+  </div>
+  {% if notices %}
+  <ul class="result-list">
+    {% for n in notices %}
+    <li>
+      <a class="r-title" href="/detail/{{ n.id }}">
+        <span class="badge badge-blue">{{ n.notice_type }}</span>{{ n.title }}
+      </a>
+      <div class="r-meta">
+        <span><i>地区：</i>{{ n.province }}{% if n.city %} {{ n.city }}{% endif %}</span>
+        <span><i>行业：</i>{{ n.industry }}</span>
+        <span><i>采购单位：</i>{{ n.buyer }}</span>
+        <span class="r-budget"><i>预算：</i>{{ n.budget }}</span>
+        <span><i>发布：</i>{{ n.publish_date }}</span>
+        <span><i>来源：</i>{{ n.source_name }}</span>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="empty">暂无匹配信息，试试调整筛选条件或关键词</div>
+  {% endif %}
+  <div class="pager">
+    {% if page_no > 1 %}
+    <a href="{{ paginate_url(1) }}">首页</a>
+    <a href="{{ paginate_url(page_no - 1) }}">上一页</a>
+    {% else %}
+    <span class="disabled">首页</span><span class="disabled">上一页</span>
+    {% endif %}
+    {% for p in range([1, page_no - 3] | max, [total_pages + 1, page_no + 4] | min) %}
+    <a href="{{ paginate_url(p) }}" class="{{ 'current' if p == page_no else '' }}">{{ p }}</a>
+    {% endfor %}
+    {% if page_no < total_pages %}
+    <a href="{{ paginate_url(page_no + 1) }}">下一页</a>
+    <a href="{{ paginate_url(total_pages) }}">末页</a>
+    {% else %}
+    <span class="disabled">下一页</span><span class="disabled">末页</span>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
