@@ -32,8 +32,22 @@
       </div>
     </div>
     <div class="form-row">
-      <label>联系方式 *</label>
-      <input type="text" name="contact" placeholder="邮箱或手机号" required>
+      <label>微信推送通道</label>
+      <select name="channel" style="width:100%;padding:10px;border:1px solid #dfe4ec;border-radius:3px;">
+        <option value="serverchan">Server酱（个人微信，每天5条免费）</option>
+        <option value="pushplus">PushPlus（个人微信，每天200条）</option>
+        <option value="wecom_bot">企业微信群机器人</option>
+        <option value="console">控制台（仅测试，不发微信）</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <label>推送密钥（SendKey / Token / 机器人Key，留空则用环境变量）</label>
+      <input type="text" name="channel_key" placeholder="例如：SCT123456xxxx 或留空使用服务器环境变量">
+      <small class="muted" style="font-size:11px;">密钥会存入数据库；更安全的方式是设置服务器环境变量 SERVERCHAN_KEY / PUSHPLUS_TOKEN / WECOM_BOT_KEY，此处留空即可。</small>
+    </div>
+    <div class="form-row">
+      <label>联系方式</label>
+      <input type="text" name="contact" placeholder="邮箱或手机号（便于我们联系你）">
     </div>
     <button type="submit" class="form-submit">保存订阅</button>
   </form>

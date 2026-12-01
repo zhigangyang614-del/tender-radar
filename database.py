@@ -74,6 +74,7 @@ def init_db():
             created_at TEXT NOT NULL
         );
         """)
+    migrate_subscription_tables()
 
 
 def make_hash(source_id, title, publish_date):
@@ -211,9 +212,78 @@ def get_latest_by_type(limit=6):
     return result
 
 
-def add_subscription(name, keywords, province, notice_types, contact):
+def migrate_subscription_tables():
+    """兼容旧库：为 subscriptions 增加推送字段，并建立推送记录表。"""
+    with get_conn() as conn:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(subscriptions)").fetchall()}
+        for col, decl in [("enabled", "INTEGER DEFAULT 1"),
+                          ("channel", "TEXT DEFAULT 'serverchan'"),
+                          ("channel_key", "TEXT DEFAULT ''")]:
+            if col not in cols:
+                conn.execute(f"ALTER TABLE subscriptions ADD COLUMN {col} {decl}")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS push_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                subscription_id INTEGER NOT NULL,
+                notice_id INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                message TEXT,
+                created_at TEXT NOT NULL,
+                UNIQUE(subscription_id, notice_id)
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_push_log_sub ON push_log(subscription_id)")
+
+
+def add_subscription(name, keywords, province, notice_types, contact,
+                     channel="serverchan", channel_key="", enabled=1):
     with get_conn() as conn:
         conn.execute(
-            "INSERT INTO subscriptions (name,keywords,province,notice_types,contact,created_at) VALUES (?,?,?,?,?,?)",
+            """INSERT INTO subscriptions
+               (name,keywords,province,notice_types,contact,channel,channel_key,enabled,created_at)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
             (name, keywords, province, json.dumps(notice_types, ensure_ascii=False), contact,
+             channel, channel_key, enabled, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+
+
+def list_subscriptions(enabled_only=False):
+    with get_conn() as conn:
+        if enabled_only:
+            rows = conn.execute("SELECT * FROM subscriptions WHERE enabled=1").fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM subscriptions ORDER BY id DESC").fetchall()
+    return [dict(r) for r in rows]
+
+
+def update_subscription(sub_id, **fields):
+    allowed = {"name", "keywords", "province", "notice_types", "contact",
+               "channel", "channel_key", "enabled"}
+    sets = [f"{k}=?" for k, v in fields.items() if k in allowed]
+    if not sets:
+        return
+    params = [fields[k] for k, _ in fields.items() if k in allowed] + [sub_id]
+    with get_conn() as conn:
+        conn.execute(f"UPDATE subscriptions SET {','.join(sets)} WHERE id=?", params)
+
+
+def delete_subscription(sub_id):
+    with get_conn() as conn:
+        conn.execute("DELETE FROM subscriptions WHERE id=?", (sub_id,))
+        conn.execute("DELETE FROM push_log WHERE subscription_id=?", (sub_id,))
+
+
+def get_push_log(sub_id, notice_id):
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM push_log WHERE subscription_id=? AND notice_id=?",
+            (sub_id, notice_id)).fetchone()
+    return dict(row) if row else None
+
+
+def record_push(sub_id, notice_id, status, message=""):
+    with get_conn() as conn:
+        conn.execute(
+            """INSERT OR REPLACE INTO push_log
+               (subscription_id, notice_id, status, message, created_at) VALUES (?,?,?,?,?)""",
+            (sub_id, notice_id, status, message,
              datetime.now().strftime("%Y-%m-%d %H:%M:%S")))

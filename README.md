@@ -23,7 +23,8 @@
 | 存储 | SQLite（WAL 模式） | hash 去重、分类/地区/时间索引 |
 | 采集 | requests + BeautifulSoup | 可插拔采集器，限速 + 指数退避重试 |
 | 代理 | proxy_pool.py | 多源代理池，健康检查 + 失败剔除 + 三种选路策略 |
-| 调度 | APScheduler | 定时增量采集 + 代理健康检查，支持 interval / cron |
+| 调度 | APScheduler | 定时增量采集 + 代理健康检查 + 推送触发，支持 interval / cron |
+| 推送 | notifier.py | Server酱 / PushPlus / 企业微信机器人，增量去重防骚扰 |
 
 ## 已实现功能
 
@@ -61,13 +62,20 @@ PROXY_SETTINGS = {
     "max_fail": 3,               # 失败 3 次自动禁用
     "check_interval": 300,       # 健康检查间隔（秒）
     "check_url": "http://httpbin.org/ip",
+    "source_cache_seconds": 600, # API 源缓存时间（秒）
     "sources": [
-        {"type": "static", "items": ["http://1.2.3.4:8080", "https://5.6.7.8:3128"]},
-        {"type": "api", "url": "https://your-proxy-api/pull?num=20"},
+        # 免费代理源（GitHub 社区维护，免注册，纯文本 IP:PORT 列表）
+        {"type": "api", "url": "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt"},
+        {"type": "api", "url": "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt"},
+        {"type": "static", "items": ["http://1.2.3.4:8080"]},  # 你自己的固定代理
         {"type": "file", "path": "data/proxies.txt"},
     ],
 }
 ```
+
+> **实测说明**：上面两个 GitHub 免费源在 2026-12-01 可直接访问，分别返回约 1500 / 1800 条
+> `IP:PORT`。免费代理质量参差不齐（存活期短、可能被目标站封禁），平台会自动探活、失败剔除、
+> 换代理重试。生产环境建议接付费代理 API（`{"type": "api", "url": "带密钥的提取接口"}`）。
 
 三种代理源：
 - **static**：内联 IP 列表，适合少量固定代理；
@@ -106,6 +114,45 @@ SCHEDULER_SETTINGS = {
 
 任务执行结果写入 `crawl_log` 表。查看任务状态：`GET /api/scheduler`。
 
+## 订阅推送到微信
+
+采集到新标后，按订阅规则（关键词 / 地区 / 公告类型）自动推送到微信。三种通道：
+
+| 通道 | 获取密钥 | 免费额度 | 配置 |
+|---|---|---|---|
+| Server酱（默认） | sct.ftqq.com 微信扫码登录，拿 `SCT` 开头的 SendKey | 5 条/天 | 环境变量 `SERVERCHAN_KEY` 或订阅里填 |
+| PushPlus | pushplus.plus 微信扫码登录，拿 token | 200 条/天 | 环境变量 `PUSHPLUS_TOKEN` |
+| 企业微信群机器人 | 群设置 → 添加机器人 → 复制 Webhook 的 key | 20 条/分钟 | 环境变量 `WECOM_BOT_KEY` |
+| console | 无需密钥 | — | 仅打印日志，用于本地验证链路 |
+
+**快速上手**：
+```bash
+# 1. 设置密钥（以 Server酱为例）
+export SERVERCHAN_KEY=SCT你的密钥
+
+# 2. 网页订阅：访问 http://127.0.0.1:5000/subscribe
+#    填关键词/地区/类型，通道选 Server酱，密钥留空（自动读环境变量）
+
+# 3. 或调 API 订阅
+curl -X POST http://127.0.0.1:5000/api/subscriptions \
+  -H "Content-Type: application/json" \
+  -d '{"name":"江苏医疗商机","keywords":"医用 医疗","province":"江苏","notice_types":["1"],"channel":"serverchan"}'
+
+# 4. 测试通道是否打通（发一条测试消息到微信）
+curl -X POST http://127.0.0.1:5000/api/subscriptions/1/test
+
+# 5. 手动触发一次推送检查
+curl -X POST http://127.0.0.1:5000/api/push/run
+```
+
+推送逻辑在 `notifier.py`：
+- 定时任务采集到**新增**公告后自动触发（见 `scheduler.run_collector_job`）；
+- 同一公告对同一订阅**只推一次**（`push_log` 唯一约束），失败的下次重试；
+- 每个订阅每次最多推 `max_per_run`（默认 5）条，避免刷屏；
+- 关键词为 ANY 匹配（空格分隔任一命中即可），地区/类型为 AND 条件。
+
+管理接口：`GET /api/subscriptions`、`PUT|DELETE /api/subscriptions/{id}`。
+
 ## 数据来源与合规说明
 
 1. **示例数据**：`collectors/seed.py` 生成贴近真实分布的演示数据，默认开启，保证原型开箱即用。
@@ -128,6 +175,7 @@ tender-radar/
 ├── config.py              # 配置与参数映射（含代理池/定时任务）
 ├── proxy_pool.py          # 代理池：多源加载、健康检查、选路策略
 ├── scheduler.py           # 定时任务调度器
+├── notifier.py            # 订阅推送：微信通道 + 规则匹配 + 增量去重
 ├── init_data.py           # 初始化脚本
 ├── collectors/            # 采集器框架与各信源适配器
 │   ├── base.py            # 基类：限速、代理、重试、字段标准化

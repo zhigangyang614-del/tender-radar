@@ -14,16 +14,19 @@
   /subscribe                 订阅管理
 """
 import os
+import json
 from datetime import datetime
 from flask import (Flask, render_template, request, jsonify, redirect,
                    url_for, abort, Response)
 
 import config
 from database import (init_db, search_notices, get_notice, get_stats,
-                      get_latest_by_type, add_subscription, upsert_notices, log_crawl)
+                      get_latest_by_type, add_subscription, upsert_notices, log_crawl,
+                      list_subscriptions, update_subscription, delete_subscription)
 from collectors import run_collector
 from proxy_pool import get_pool
 from scheduler import start_scheduler, scheduler_status
+from notifier import check_and_push, send_test
 
 app = Flask(__name__)
 app.config["JSON_AS_ASCII"] = False
@@ -134,9 +137,12 @@ def subscribe():
         province = request.form.get("province", "")
         types = request.form.getlist("notice_types")
         contact = request.form.get("contact", "").strip()
-        if not name or not contact:
-            return render_template("subscribe.html", error="名称和联系方式为必填项")
-        add_subscription(name, keywords, province, types, contact)
+        channel = request.form.get("channel", config.PUSH_SETTINGS.get("default_channel", "serverchan"))
+        channel_key = request.form.get("channel_key", "").strip()
+        if not name:
+            return render_template("subscribe.html", error="订阅名称为必填项")
+        add_subscription(name, keywords, province, types, contact,
+                         channel=channel, channel_key=channel_key)
         return render_template("subscribe.html", success=True)
     return render_template("subscribe.html")
 
@@ -195,6 +201,57 @@ def api_proxies_health():
     pool = get_pool()
     alive, dead = pool.health_check(force=True)
     return jsonify({"ok": True, "alive": alive, "dead": dead})
+
+
+@app.route("/api/subscriptions", methods=["GET", "POST"])
+def api_subscriptions():
+    """订阅列表 / 新建订阅。"""
+    if request.method == "GET":
+        return jsonify({"total": len(list_subscriptions()), "list": list_subscriptions()})
+    data = request.get_json(silent=True) or {}
+    name = (data.get("name") or "").strip()
+    if not name:
+        return jsonify({"ok": False, "error": "name 必填"}), 400
+    add_subscription(
+        name, data.get("keywords", ""), data.get("province", ""),
+        data.get("notice_types", []), data.get("contact", ""),
+        channel=data.get("channel", config.PUSH_SETTINGS.get("default_channel", "serverchan")),
+        channel_key=data.get("channel_key", ""),
+        enabled=int(data.get("enabled", 1)))
+    return jsonify({"ok": True, "name": name})
+
+
+@app.route("/api/subscriptions/<int:sub_id>", methods=["PUT", "DELETE"])
+def api_subscription_item(sub_id):
+    """更新 / 删除订阅。"""
+    if request.method == "DELETE":
+        delete_subscription(sub_id)
+        return jsonify({"ok": True})
+    data = request.get_json(silent=True) or {}
+    if "enabled" in data:
+        data["enabled"] = int(bool(data["enabled"]))
+    if "notice_types" in data:
+        data["notice_types"] = json.dumps(data["notice_types"], ensure_ascii=False)
+    update_subscription(sub_id, **data)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/subscriptions/<int:sub_id>/test", methods=["POST"])
+def api_subscription_test(sub_id):
+    """发送测试推送，验证通道配置。"""
+    sub = next((s for s in list_subscriptions() if s["id"] == sub_id), None)
+    if not sub:
+        return jsonify({"ok": False, "error": "订阅不存在"}), 404
+    ok, msg = send_test(sub.get("channel", "serverchan"), sub.get("channel_key", ""),
+                        title=f"【{config.SITE_NAME}】通道测试",
+                        content=f"订阅「{sub['name']}」推送通道测试成功。")
+    return jsonify({"ok": ok, "message": msg})
+
+
+@app.route("/api/push/run", methods=["POST"])
+def api_push_run():
+    """手动触发一次订阅推送检查。"""
+    return jsonify({"ok": True, "result": check_and_push()})
 
 
 @app.route("/api/scheduler")

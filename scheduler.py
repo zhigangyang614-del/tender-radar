@@ -41,6 +41,11 @@ def run_collector_job(name, params=None):
         log_crawl(name, "success", len(items), new)
         logger.info("采集完成 [%s]: 获取 %d 条，新增 %d 条（耗时 %s）",
                     name, len(items), new, datetime.now() - started)
+        # 有新数据且启用推送时，触发订阅推送
+        if new > 0 and config.PUSH_SETTINGS.get("enabled", False):
+            from notifier import check_and_push
+            result = check_and_push()
+            logger.info("订阅推送: %s", result)
         return True
     except Exception as exc:
         log_crawl(name, "failed", 0, 0, str(exc))

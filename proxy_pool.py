@@ -66,6 +66,7 @@ class ProxyPool:
         self.check_url = self.settings.get("check_url", "http://httpbin.org/ip")
         self._nodes = []
         self._cursor = 0
+        self._cache = {}          # API 源缓存: url -> (timestamp, [ProxyNode])
         self._lock = threading.RLock()
         self._session = requests.Session()
         self._session.headers.update(HTTP_HEADERS)
@@ -85,13 +86,19 @@ class ProxyPool:
         return self._parse_text("\n".join(source.get("items", [])))
 
     def _load_api(self, source):
+        url = source["url"]
+        ttl = source.get("cache_seconds", self.settings.get("source_cache_seconds", 600))
+        cached = self._cache.get(url)
+        if cached and (time.time() - cached[0]) < ttl:
+            return [ProxyNode(n.url, n.protocol) for n in cached[1]]
         try:
-            resp = self._session.get(
-                source["url"], timeout=self.settings.get("source_timeout", 10))
+            resp = self._session.get(url, timeout=self.settings.get("source_timeout", 10))
             resp.raise_for_status()
-            return self._parse_text(resp.text)
+            nodes = self._parse_text(resp.text)
+            self._cache[url] = (time.time(), nodes)
+            return [ProxyNode(n.url, n.protocol) for n in nodes]
         except Exception as exc:
-            print(f"[proxy_pool] API 源加载失败 {source.get('url')}: {exc}")
+            print(f"[proxy_pool] API 源加载失败 {url}: {exc}")
             return []
 
     def _load_file(self, source):
