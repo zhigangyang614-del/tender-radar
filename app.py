@@ -46,6 +46,12 @@ def _ensure_seed_data():
                         params["count"] = cfg["count"]
                     if not params:
                         params = {"count": 100}
+                    # 启动灌数要快（沙箱有启动超时），先用小批量保证有内容，
+                    # 后续定时任务会逐步补全。
+                    if name == "ccgp_gov":
+                        params["pages"] = 1
+                        params["max_details"] = 12
+                        params["categories"] = ["gkzb"]
                     items = run_collector(name, **params)
                     upsert_notices(items)
     except Exception:
