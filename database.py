@@ -287,3 +287,14 @@ def record_push(sub_id, notice_id, status, message=""):
                (subscription_id, notice_id, status, message, created_at) VALUES (?,?,?,?,?)""",
             (sub_id, notice_id, status, message,
              datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+
+
+def count_today_pushes(sub_id):
+    """统计某订阅当日成功推送的公告数（用于免费额度限流）。"""
+    today = datetime.now().strftime("%Y-%m-%d")
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM push_log WHERE subscription_id=? "
+            "AND status='success' AND created_at LIKE ?",
+            (sub_id, today + "%")).fetchone()
+    return row["n"] if row else 0

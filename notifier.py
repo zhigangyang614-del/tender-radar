@@ -24,9 +24,30 @@ from datetime import datetime
 import requests
 
 import config
-from database import (list_subscriptions, get_push_log, record_push, search_notices)
+from database import (list_subscriptions, get_push_log, record_push,
+                      search_notices, count_today_pushes)
 
 logger = logging.getLogger(__name__)
+
+
+def _env_key(name):
+    """读取密钥：先进程环境变量，Windows 下再从注册表用户环境变量兜底。
+
+    这样通过 setx / 系统属性写入的持久变量，在当前尚未刷新的会话里也能生效，
+    无需重启应用。密钥始终不落库、不写死在代码里。
+    """
+    val = os.getenv(name, "")
+    if val:
+        return val
+    if os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+                val, _ = winreg.QueryValueEx(k, name)
+                return val or ""
+        except (OSError, FileNotFoundError):
+            pass
+    return ""
 
 
 def _match_notice(notice, sub):
@@ -109,9 +130,9 @@ def send_message(channel, key, title, content):
         return False, f"未知通道: {channel}"
     # 数据库未填密钥时，从环境变量兜底，避免明文落库
     if not key:
-        key = {"serverchan": os.getenv("SERVERCHAN_KEY", ""),
-               "pushplus": os.getenv("PUSHPLUS_TOKEN", ""),
-               "wecom_bot": os.getenv("WECOM_BOT_KEY", "")}.get(channel, "")
+        key = {"serverchan": _env_key("SERVERCHAN_KEY"),
+               "pushplus": _env_key("PUSHPLUS_TOKEN"),
+               "wecom_bot": _env_key("WECOM_BOT_KEY")}.get(channel, "")
     if not key and channel != "console":
         return False, f"通道 {channel} 未配置密钥（数据库或环境变量）"
     try:
@@ -141,12 +162,20 @@ def check_and_push(max_per_run=None):
         matched = [n for n in rows if _match_notice(n, sub)]
         stats["matched"] += len(matched)
 
+        # 当日额度：max_per_run 作为每订阅每日上限，多次调用时扣减剩余额度，
+        # 避免定时任务高频触发时超出 Server酱免费额度（5 条/天）。
+        today_used = count_today_pushes(sub["id"])
+        remaining = max(0, int(max_per_run) - today_used)
+        if remaining <= 0:
+            logger.info("订阅[%s] 今日已达推送上限 %d 条，跳过", sub["name"], today_used)
+            continue
+
         pending = []
         for n in matched:
             if get_push_log(sub["id"], n["id"]):
                 continue
             pending.append(n)
-            if len(pending) >= max_per_run:
+            if len(pending) >= remaining:
                 break
 
         if not pending:

@@ -128,7 +128,11 @@ SCHEDULER_SETTINGS = {
 **快速上手**：
 ```bash
 # 1. 设置密钥（以 Server酱为例）
+#    Linux/macOS / 临时：
 export SERVERCHAN_KEY=SCT你的密钥
+#    Windows 持久化（写入用户环境变量，重启后依然生效）：
+#    PowerShell: [Environment]::SetEnvironmentVariable("SERVERCHAN_KEY","SCT你的密钥","User")
+#    注意：应用会从注册表兜底读取该变量，写入后无需重启应用即可生效。
 
 # 2. 网页订阅：访问 http://127.0.0.1:5000/subscribe
 #    填关键词/地区/类型，通道选 Server酱，密钥留空（自动读环境变量）
@@ -148,7 +152,9 @@ curl -X POST http://127.0.0.1:5000/api/push/run
 推送逻辑在 `notifier.py`：
 - 定时任务采集到**新增**公告后自动触发（见 `scheduler.run_collector_job`）；
 - 同一公告对同一订阅**只推一次**（`push_log` 唯一约束），失败的下次重试；
-- 每个订阅每次最多推 `max_per_run`（默认 5）条，避免刷屏；
+- `max_per_run`（默认 5）是**每个订阅每日上限**，多次调用会扣减当日已推额度，
+  防止定时任务高频触发超出免费额度（Server酱 5 条/天）；
+- 密钥不落库：订阅里可留空，应用按「进程环境变量 → Windows 注册表用户变量」顺序读取；
 - 关键词为 ANY 匹配（空格分隔任一命中即可），地区/类型为 AND 条件。
 
 管理接口：`GET /api/subscriptions`、`PUT|DELETE /api/subscriptions/{id}`。
