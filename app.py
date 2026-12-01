@@ -22,10 +22,16 @@ import config
 from database import (init_db, search_notices, get_notice, get_stats,
                       get_latest_by_type, add_subscription, upsert_notices, log_crawl)
 from collectors import run_collector
+from proxy_pool import get_pool
+from scheduler import start_scheduler, scheduler_status
 
 app = Flask(__name__)
 app.config["JSON_AS_ASCII"] = False
 init_db()
+
+# 内嵌启动定时任务（可通过 config.SCHEDULER_SETTINGS["enabled"] 关闭）
+if config.SCHEDULER_SETTINGS.get("enabled", False):
+    start_scheduler()
 
 PAGE_SIZE = 20
 
@@ -167,6 +173,34 @@ def api_collect():
     except Exception as exc:
         log_crawl(name, "failed", 0, 0, str(exc))
         return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@app.route("/api/proxies")
+def api_proxies():
+    """代理池状态。"""
+    return jsonify(get_pool().status())
+
+
+@app.route("/api/proxies/reload", methods=["POST"])
+def api_proxies_reload():
+    """重新加载代理源。"""
+    pool = get_pool()
+    count = pool.reload()
+    return jsonify({"ok": True, "loaded": count, "status": pool.status()})
+
+
+@app.route("/api/proxies/health", methods=["POST"])
+def api_proxies_health():
+    """触发代理健康检查。"""
+    pool = get_pool()
+    alive, dead = pool.health_check(force=True)
+    return jsonify({"ok": True, "alive": alive, "dead": dead})
+
+
+@app.route("/api/scheduler")
+def api_scheduler():
+    """定时任务状态。"""
+    return jsonify(scheduler_status())
 
 
 @app.errorhandler(404)

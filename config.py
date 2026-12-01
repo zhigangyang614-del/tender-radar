@@ -59,3 +59,35 @@ HTTP_HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "zh-CN,zh;q=0.9",
 }
+
+# 代理池配置：默认关闭，必须配置至少一个源才启用。
+# 三种源类型：
+#   static - 内联列表：{"type": "static", "items": ["http://1.2.3.4:8080", ...]}
+#   api    - HTTP 接口：{"type": "api", "url": "https://your-proxy-api/pull?num=20"}
+#   file   - 本地文件：{"type": "file", "path": "data/proxies.txt"}
+PROXY_SETTINGS = {
+    "enabled": False,
+    "strategy": "round_robin",   # round_robin | random | least_failed
+    "max_fail": 3,               # 失败达此次数则禁用该代理
+    "check_interval": 300,       # 健康检查间隔（秒）
+    "check_timeout": 8,
+    "check_url": "http://httpbin.org/ip",
+    "source_timeout": 10,
+    "sources": [],
+}
+
+# 定时任务配置：默认只跑示例源，真实源需手动开启并配置代理。
+# 触发方式：interval（每 interval_minutes 分钟）或 cron（cron 表达式）。
+SCHEDULER_SETTINGS = {
+    "enabled": True,
+    "timezone": "Asia/Shanghai",
+    "run_on_start": False,
+    "jobs": [
+        {"collector": "seed", "trigger": "interval", "interval_minutes": 60, "enabled": True,
+         "params": {"count": 200}},
+        {"collector": "ccgp", "trigger": "cron", "cron": "0 3 * * *", "enabled": False,
+         "params": {"days": 1, "pages": 3}},
+        {"collector": "ggzy", "trigger": "cron", "cron": "30 3 * * *", "enabled": False,
+         "params": {"pages": 3}},
+    ],
+}

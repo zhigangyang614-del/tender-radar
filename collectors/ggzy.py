@@ -15,43 +15,46 @@ class GGZYCollector(BaseCollector):
 
     API_URL = "https://deal.ggzy.gov.cn/ds/deal/dealList_find.jsp"
 
-    def collect(self, keyword="", page=1, **kwargs):
-        payload = {
-            "TIMEBEGIN": (datetime.now().strftime("%Y-%m-%d")),
-            "TIMEEND": (datetime.now().strftime("%Y-%m-%d")),
-            "DEALTYPE": "", "SOURCE": "", "ISBID": "", "REGION": "",
-            "keyWord": keyword, "pageNum": page, "pageSize": 20,
-        }
-        try:
-            resp = self.session.post(self.API_URL, data=payload, timeout=20)
-            resp.raise_for_status()
-            data = resp.json()
-        except Exception as exc:
-            return []
-
-        rows = data.get("data", []) if isinstance(data, dict) else data
-        if isinstance(rows, dict):
-            rows = rows.get("rows", rows.get("list", []))
-
+    def collect(self, keyword="", page=1, pages=1, **kwargs):
         items = []
-        for row in rows:
-            title = row.get("TITLE") or row.get("title") or ""
-            if not title:
-                continue
-            pub = (row.get("TIME") or row.get("publishDate") or
-                   datetime.now().strftime("%Y-%m-%d"))
-            pub = str(pub)[:10].replace("/", "-")
-            items.append(self.normalize({
-                "source_id": str(row.get("ID") or row.get("id") or title)[:64],
-                "source_name": "全国公共资源交易平台",
-                "title": title,
-                "notice_type": self._map_type(row.get("DEALTYPE", "")),
-                "province": row.get("REGION", ""),
-                "city": row.get("CITY", ""),
-                "industry": "",
-                "publish_date": pub,
-                "detail_url": row.get("URL", ""),
-            }))
+        for current in range(page, page + max(1, int(pages))):
+            payload = {
+                "TIMEBEGIN": (datetime.now().strftime("%Y-%m-%d")),
+                "TIMEEND": (datetime.now().strftime("%Y-%m-%d")),
+                "DEALTYPE": "", "SOURCE": "", "ISBID": "", "REGION": "",
+                "keyWord": keyword, "pageNum": current, "pageSize": 20,
+            }
+            try:
+                data = self.fetch_json(self.API_URL, method="post", data=payload)
+            except Exception:
+                break
+
+            rows = data.get("data", []) if isinstance(data, dict) else data
+            if isinstance(rows, dict):
+                rows = rows.get("rows", rows.get("list", []))
+
+            page_items = []
+            for row in rows:
+                title = row.get("TITLE") or row.get("title") or ""
+                if not title:
+                    continue
+                pub = (row.get("TIME") or row.get("publishDate") or
+                       datetime.now().strftime("%Y-%m-%d"))
+                pub = str(pub)[:10].replace("/", "-")
+                page_items.append(self.normalize({
+                    "source_id": str(row.get("ID") or row.get("id") or title)[:64],
+                    "source_name": "全国公共资源交易平台",
+                    "title": title,
+                    "notice_type": self._map_type(row.get("DEALTYPE", "")),
+                    "province": row.get("REGION", ""),
+                    "city": row.get("CITY", ""),
+                    "industry": "",
+                    "publish_date": pub,
+                    "detail_url": row.get("URL", ""),
+                }))
+            items.extend(page_items)
+            if not page_items:
+                break
         return items
 
     @staticmethod

@@ -21,7 +21,9 @@
 | 前端 | Jinja2 模板 + 原生 CSS/JS | 对应原站 jQuery + Bootstrap + Mustache 的服务端渲染模式 |
 | 后端 | Python Flask | 对应原站 Java/Spring 的 MVC 路由 |
 | 存储 | SQLite（WAL 模式） | hash 去重、分类/地区/时间索引 |
-| 采集 | requests + BeautifulSoup | 可插拔采集器，限速 + 重试 |
+| 采集 | requests + BeautifulSoup | 可插拔采集器，限速 + 指数退避重试 |
+| 代理 | proxy_pool.py | 多源代理池，健康检查 + 失败剔除 + 三种选路策略 |
+| 调度 | APScheduler | 定时增量采集 + 代理健康检查，支持 interval / cron |
 
 ## 已实现功能
 
@@ -30,6 +32,8 @@
 - **详情页**：公告正文、元数据、原始来源跳转、同类推荐
 - **商机订阅**：按关键词/地区/类型配置订阅
 - **开放接口**：`/api/notices`、`/api/stats`、`/api/collect`
+- **代理池**：多源加载、健康检查、失败自动剔除、失败换代理重试
+- **定时任务**：按 interval / cron 周期采集，增量入库，任务状态可查
 - **路由对齐**：`/search/invitedBidSearch`、`/search/winBidSearch`、`/detail/{id}` 等与原站一致
 
 ## 快速开始
@@ -37,8 +41,70 @@
 ```bash
 pip install -r requirements.txt
 python init_data.py      # 初始化数据库 + 灌入 320 条示例数据
-python app.py            # 启动服务 http://127.0.0.1:5000
+python app.py            # 启动服务 http://127.0.0.1:5000（定时任务随服务内嵌启动）
 ```
+
+单独运行定时调度器（不启动 Web）：
+
+```bash
+python scheduler.py      # 前台常驻，Ctrl+C 退出
+```
+
+## 代理池配置
+
+代理池**默认关闭**。在 `config.py` 的 `PROXY_SETTINGS` 中配置源后才会启用：
+
+```python
+PROXY_SETTINGS = {
+    "enabled": True,
+    "strategy": "round_robin",   # round_robin | random | least_failed
+    "max_fail": 3,               # 失败 3 次自动禁用
+    "check_interval": 300,       # 健康检查间隔（秒）
+    "check_url": "http://httpbin.org/ip",
+    "sources": [
+        {"type": "static", "items": ["http://1.2.3.4:8080", "https://5.6.7.8:3128"]},
+        {"type": "api", "url": "https://your-proxy-api/pull?num=20"},
+        {"type": "file", "path": "data/proxies.txt"},
+    ],
+}
+```
+
+三种代理源：
+- **static**：内联 IP 列表，适合少量固定代理；
+- **api**：从 HTTP 接口拉取，响应文本中正则提取 `IP:PORT`，适合动态代理池；
+- **file**：从本地文件读取，每行一个 `IP:PORT`，适合手工维护。
+
+采集器请求失败时会自动报告代理失败、换下一个代理重试，并按 1s → 2s → 4s 指数退避。管理接口：
+
+| 接口 | 方法 | 说明 |
+|---|---|---|
+| `/api/proxies` | GET | 查看代理池状态与各节点健康度 |
+| `/api/proxies/reload` | POST | 重新加载代理源 |
+| `/api/proxies/health` | POST | 立即触发健康检查 |
+
+## 定时任务配置
+
+在 `config.py` 的 `SCHEDULER_SETTINGS` 中配置。示例：
+
+```python
+SCHEDULER_SETTINGS = {
+    "enabled": True,
+    "timezone": "Asia/Shanghai",
+    "run_on_start": False,       # 启动时是否立即采集一次
+    "jobs": [
+        {"collector": "seed", "trigger": "interval", "interval_minutes": 60,
+         "enabled": True, "params": {"count": 200}},
+        {"collector": "ccgp", "trigger": "cron", "cron": "0 3 * * *",
+         "enabled": False, "params": {"days": 1, "pages": 3}},
+    ],
+}
+```
+
+- `trigger=interval`：每 `interval_minutes` 分钟执行一次；
+- `trigger=cron`：cron 表达式，如 `0 3 * * *` 表示每天 03:00；
+- `params` 原样传给采集器的 `collect()`，支持 `count`、`pages`、`days`、`keyword` 等。
+
+任务执行结果写入 `crawl_log` 表。查看任务状态：`GET /api/scheduler`。
 
 ## 数据来源与合规说明
 
@@ -59,10 +125,12 @@ python app.py            # 启动服务 http://127.0.0.1:5000
 tender-radar/
 ├── app.py                 # Flask 路由与接口
 ├── database.py            # 数据层：建表/去重/检索/统计
-├── config.py              # 配置与参数映射
+├── config.py              # 配置与参数映射（含代理池/定时任务）
+├── proxy_pool.py          # 代理池：多源加载、健康检查、选路策略
+├── scheduler.py           # 定时任务调度器
 ├── init_data.py           # 初始化脚本
 ├── collectors/            # 采集器框架与各信源适配器
-│   ├── base.py            # 基类：限速、重试、字段标准化
+│   ├── base.py            # 基类：限速、代理、重试、字段标准化
 │   ├── seed.py            # 示例数据生成器
 │   ├── ccgp.py            # 政府采购网
 │   └── ggzy.py            # 公共资源交易平台
@@ -74,6 +142,6 @@ tender-radar/
 ## 扩展建议
 
 - 接入更多企业采购门户：在 `collectors/` 新增适配器并注册到 `__init__.py`
-- 定时采集：用 APScheduler 或系统 cron 定时调用 `/api/collect`
 - 全文检索：数据量上来后迁移到 Elasticsearch
 - 订阅推送：接入邮件/微信模板消息，比对新增 hash 触发通知
+- 代理源接入付费服务商：在 `PROXY_SETTINGS["sources"]` 增加对应 api 源即可
