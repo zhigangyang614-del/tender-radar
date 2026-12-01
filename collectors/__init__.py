@@ -4,11 +4,13 @@ from .base import BaseCollector
 from .seed import SeedCollector
 from .ccgp import CCGPCollector
 from .ggzy import GGZYCollector
+from .ccgp_gov import CCGPGovCollector
 
 REGISTRY = {
     "seed": SeedCollector,
     "ccgp": CCGPCollector,
     "ggzy": GGZYCollector,
+    "ccgp_gov": CCGPGovCollector,
 }
 
 

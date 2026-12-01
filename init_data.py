@@ -19,7 +19,13 @@ def main():
             print(f"  - {name}: 已禁用（{cfg.get('note', '')}）")
             continue
         try:
-            items = run_collector(name, count=cfg.get("count", 100))
+            # 采集器参数由配置里的 params 决定；count 兼容旧示例数据器
+            params = dict(cfg.get("params", {}))
+            if "count" in cfg and "count" not in params:
+                params["count"] = cfg["count"]
+            if not params:
+                params = {"count": 100}
+            items = run_collector(name, **params)
             new = upsert_notices(items)
             total_new += new
             log_crawl(name, "success", len(items), new)

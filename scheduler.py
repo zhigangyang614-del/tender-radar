@@ -78,11 +78,13 @@ def build_scheduler(settings=None):
                 timezone=settings.get("timezone", "Asia/Shanghai"))
         else:
             trigger = IntervalTrigger(minutes=job.get("interval_minutes", 60))
+        # ID 含触发方式，避免同一采集器的 interval + cron 两个任务互相覆盖
+        job_id = f"collect_{name}_{job.get('trigger', 'interval')}"
         scheduler.add_job(
             run_collector_job, trigger=trigger,
             args=[name, job.get("params", {})],
-            id=f"collect_{name}", replace_existing=True,
-            name=f"采集-{name}")
+            id=job_id, replace_existing=True,
+            name=f"采集-{name}-{job.get('trigger', 'interval')}")
         logger.info("已注册任务: %s (%s)", name, trigger)
 
     pool = get_pool()

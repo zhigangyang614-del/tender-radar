@@ -48,8 +48,11 @@ INDUSTRIES = [
 
 # 采集器开关：真实源默认关闭（有反爬/需授权），示例源开启以保证原型可运行
 COLLECTOR_SETTINGS = {
-    "seed": {"enabled": True, "count": 320},
-    "ccgp": {"enabled": False, "note": "中国政府采购网有反爬，需配置代理与限速"},
+    # 稳定真实源：财政部政府采购网主站静态公告列表，直连、免密钥、官方合规。
+    "ccgp_gov": {"enabled": True, "params": {"pages": 2, "max_details": 50},
+                 "note": "中国政府采购网（www.ccgp.gov.cn）中央+地方公开招标/中标公告"},
+    "seed": {"enabled": False, "count": 320, "note": "示例数据，仅调试兜底用，默认关闭"},
+    "ccgp": {"enabled": False, "note": "旧搜索接口有反爬，已由 ccgp_gov 替代"},
     "ggzy": {"enabled": False, "note": "全国公共资源交易平台接口不稳定"},
     "qianlima": {"enabled": False, "note": "商业聚合站，仅作结构参考，不采集"},
 }
@@ -88,12 +91,13 @@ SCHEDULER_SETTINGS = {
     "timezone": "Asia/Shanghai",
     "run_on_start": False,
     "jobs": [
-        {"collector": "seed", "trigger": "interval", "interval_minutes": 60, "enabled": True,
+        # 真实源：每天采集公开招标+中标公告（中央+地方），增量入库后自动推送订阅
+        {"collector": "ccgp_gov", "trigger": "interval", "interval_minutes": 180, "enabled": True,
+         "params": {"pages": 2, "max_details": 80}},
+        {"collector": "ccgp_gov", "trigger": "cron", "cron": "0 3 * * *", "enabled": True,
+         "params": {"pages": 3, "max_details": 120}},
+        {"collector": "seed", "trigger": "interval", "interval_minutes": 60, "enabled": False,
          "params": {"count": 200}},
-        {"collector": "ccgp", "trigger": "cron", "cron": "0 3 * * *", "enabled": False,
-         "params": {"days": 1, "pages": 3}},
-        {"collector": "ggzy", "trigger": "cron", "cron": "30 3 * * *", "enabled": False,
-         "params": {"pages": 3}},
     ],
 }
 

@@ -41,7 +41,12 @@ def _ensure_seed_data():
             from database import upsert_notices
             for name, cfg in config.COLLECTOR_SETTINGS.items():
                 if cfg.get("enabled"):
-                    items = run_collector(name, count=cfg.get("count", 100))
+                    params = dict(cfg.get("params", {}))
+                    if "count" in cfg and "count" not in params:
+                        params["count"] = cfg["count"]
+                    if not params:
+                        params = {"count": 100}
+                    items = run_collector(name, **params)
                     upsert_notices(items)
     except Exception:
         pass
