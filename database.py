@@ -90,6 +90,16 @@ def upsert_notices(items):
             h = item.get("hash") or make_hash(
                 item.get("source_id", ""), item.get("title", ""), item.get("publish_date", ""))
             exists = conn.execute("SELECT 1 FROM notices WHERE hash=?", (h,)).fetchone()
+            if not exists:
+                # 跨源软去重：同一公告常在多个平台同步发布（如云南政采与
+                # 云南公共资源交易网），标题+发布日期一致时只保留首次入库的一条，
+                # 避免聚合结果出现重复条目。
+                title = item.get("title", "")
+                pub = item.get("publish_date", "")
+                if title and pub:
+                    exists = conn.execute(
+                        "SELECT 1 FROM notices WHERE title=? AND publish_date=? LIMIT 1",
+                        (title, pub)).fetchone()
             if exists:
                 continue
             conn.execute("""

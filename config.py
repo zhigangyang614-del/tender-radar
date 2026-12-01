@@ -19,6 +19,7 @@ NOTICE_TYPES = {
     "5": "候选人公示",
     "6": "采购意向",
     "7": "拟建项目",
+    "8": "行业公告",   # 平台通知/行业动态（中国招标投标公共服务平台等）
 }
 NOTICE_TYPE_NAMES = {v: k for k, v in NOTICE_TYPES.items()}
 
@@ -46,16 +47,62 @@ INDUSTRIES = [
     "农林牧渔", "能源化工", "服装布料", "其他",
 ]
 
-# 采集器开关：真实源默认关闭（有反爬/需授权），示例源开启以保证原型可运行
+# 采集器配置：url 为用户提供的原始入口，便于逐源核对。
+# 真实源均为官方公开页面/接口，直连、免密钥；有反爬或需人机验证的入口已在
+# 对应采集器里改用等价的公开接口（见各采集器文件头说明）。
 COLLECTOR_SETTINGS = {
-    # 稳定真实源：财政部政府采购网主站静态公告列表，直连、免密钥、官方合规。
+    # 稳定真实源：财政部政府采购网主站静态公告列表
     "ccgp_gov": {"enabled": True, "params": {"pages": 2, "max_details": 50},
-                 "note": "中国政府采购网（www.ccgp.gov.cn）中央+地方公开招标/中标公告"},
+                 "url": "http://www.ccgp.gov.cn/cggg/",
+                 "note": "中国政府采购网 中央+地方公开招标/中标公告"},
+
+    # ↓ 2026-12-02 接入的 6 个招标网址（“、”分隔的每个网址各为一个独立源）
+    "ccgp_yunnan": {
+        "enabled": True,
+        "url": "http://www.ccgp-yunnan.gov.cn/page/procurement/procurementList.html",
+        "params": {"levels": ["1", "2"], "types": ["1", "2", "9"], "max_details": 16},
+        "note": "云南省政府采购网；列表页接口有滑块验证码，改用首页公开接口 + 静态正文页",
+    },
+    "ggzy_yn": {
+        "enabled": True,
+        "url": "https://ggzy.yn.gov.cn/homePage#/tradeHall/tradeList",
+        "params": {"pages": 2, "page_size": 20, "area_code": "001", "max_details": 16},
+        "note": "云南省公共资源交易信息网·交易大厅（Vue SPA 官方 JSON 接口）",
+    },
+    "ggzy_yn_km": {
+        "enabled": True,
+        "url": "https://ggzy.yn.gov.cn/ynggfwpt-home-web/#/homePage?page=km",
+        "params": {"pages": 4, "page_size": 20, "area_code": "002", "max_details": 16},
+        "note": "云南省公共资源交易信息网·昆明分站（同接口按昆明地域过滤、扩大翻页）",
+    },
+    "cebpub": {
+        "enabled": True,
+        "url": "https://www.cebpubservice.com/",
+        "params": {"max_details": 18},
+        "note": "中国招标投标公共服务平台；检索页有阿里云 WAF + 滑块验证，采集公开平台公告/行业动态栏目",
+    },
+    "chinalco": {
+        "enabled": True,
+        "url": "https://chxz.chinalco.com.cn/gywm/gsgg/",
+        "params": {"pages": 3},
+        "note": "中铝集团·驰宏锌锗采购公告（静态 CMS，原文为 PDF）",
+    },
+    "yn_airport": {
+        "enabled": True,
+        "url": "https://hc.ynairport.com/ynjccms//category/purchaseListNew.html?dates=300&categoryId=2&tenderMethod=00&page=1",
+        "params": {"pages": 3},
+        "note": "云南机场集团电子交易平台；采购列表页为 JS 异步，改用同站静态公告列表页",
+    },
+
     "seed": {"enabled": False, "count": 320, "note": "示例数据，仅调试兜底用，默认关闭"},
     "ccgp": {"enabled": False, "note": "旧搜索接口有反爬，已由 ccgp_gov 替代"},
     "ggzy": {"enabled": False, "note": "全国公共资源交易平台接口不稳定"},
     "qianlima": {"enabled": False, "note": "商业聚合站，仅作结构参考，不采集"},
 }
+
+# 公网冷启动（空库）时只跑这些采集器，避免一次性跑全部源导致启动超时；
+# 其余数据源由定时任务在启动后逐步补全。
+STARTUP_COLLECTORS = ["ccgp_gov"]
 
 HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -91,11 +138,24 @@ SCHEDULER_SETTINGS = {
     "timezone": "Asia/Shanghai",
     "run_on_start": False,
     "jobs": [
-        # 真实源：每天采集公开招标+中标公告（中央+地方），增量入库后自动推送订阅
+        # 中国政府采购网：每 3 小时 + 每天 03:00 全量增量
         {"collector": "ccgp_gov", "trigger": "interval", "interval_minutes": 180, "enabled": True,
          "params": {"pages": 2, "max_details": 80}},
         {"collector": "ccgp_gov", "trigger": "cron", "cron": "0 3 * * *", "enabled": True,
          "params": {"pages": 3, "max_details": 120}},
+        # 新增 6 源：间隔错开 5 分钟，避免同一时刻并发抓取全部站点
+        {"collector": "ccgp_yunnan", "trigger": "interval", "interval_minutes": 185, "enabled": True,
+         "params": {"levels": ["1", "2"], "types": ["1", "2", "9"], "max_details": 20}},
+        {"collector": "ggzy_yn", "trigger": "interval", "interval_minutes": 190, "enabled": True,
+         "params": {"pages": 2, "page_size": 20, "area_code": "001", "max_details": 20}},
+        {"collector": "ggzy_yn_km", "trigger": "interval", "interval_minutes": 195, "enabled": True,
+         "params": {"pages": 4, "page_size": 20, "area_code": "002", "max_details": 20}},
+        {"collector": "cebpub", "trigger": "interval", "interval_minutes": 200, "enabled": True,
+         "params": {"max_details": 20}},
+        {"collector": "chinalco", "trigger": "interval", "interval_minutes": 205, "enabled": True,
+         "params": {"pages": 3}},
+        {"collector": "yn_airport", "trigger": "interval", "interval_minutes": 210, "enabled": True,
+         "params": {"pages": 3}},
         {"collector": "seed", "trigger": "interval", "interval_minutes": 60, "enabled": False,
          "params": {"count": 200}},
     ],

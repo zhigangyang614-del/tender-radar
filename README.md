@@ -28,6 +28,8 @@
 
 ## 已实现功能
 
+- **7 个真实公开信源**：中国政府采购网、云南省政府采购网、云南省公共资源交易信息网（省本级/昆明）、
+  中国招标投标公共服务平台、中铝集团、云南机场集团，全部真实数据、无示例数据
 - **首页**：数据统计、近 14 日趋势图、地区/行业 TOP 榜、四类精选标讯
 - **列表检索**：关键词（标题/全文）、公告类型、地区、时间范围、行业多维筛选 + 分页
 - **详情页**：公告正文、元数据、原始来源跳转、同类推荐
@@ -43,7 +45,10 @@
 pip install -r requirements.txt
 python init_data.py      # 初始化数据库 + 从政府采购网采真实公告
 python app.py            # 启动服务 http://127.0.0.1:5000（定时任务随服务内嵌启动）
-# 手动触发一次真实采集：curl -X POST http://127.0.0.1:5000/api/collect -H "Content-Type: application/json" -d '{"collector":"ccgp_gov","pages":2,"max_details":40}'
+# 手动触发任一数据源（默认用 COLLECTOR_SETTINGS 里的参数，可用 params 覆盖）：
+# curl -X POST http://127.0.0.1:5000/api/collect -H "Content-Type: application/json" \
+#   -d '{"collector":"yn_airport","params":{"pages":5}}'
+# 一次性灌入全部已启用数据源：python init_data.py
 ```
 
 单独运行定时调度器（不启动 Web）：
@@ -167,19 +172,39 @@ curl -X POST http://127.0.0.1:5000/api/push/run
 
 ## 数据来源与合规说明
 
-1. **主数据源（默认启用）**：`collectors/ccgp_gov.py` — 中国政府采购网主站
-   （`www.ccgp.gov.cn/cggg/`，财政部官方指定发布媒体）。
-   - 采中央 + 地方的公开招标公告、中标公告；列表页每页 35 条，稳定直连、无需密钥、无需代理。
-   - 详情页提取标题、采购单位、行政区域、预算、项目编号、行业分类与正文，按 `source_id` 去重。
-   - 定时任务：每 3 小时增量采集一次，每天 03:00 全量补采；采集后自动触发订阅推送。
-2. **备用/示例源（默认关闭）**：
-   - `collectors/seed.py`：示例数据，仅调试兜底，生产环境保持关闭；
-   - `collectors/ccgp.py`：旧搜索接口（search 子域有反爬，已被 ccgp_gov 替代）；
-   - `collectors/ggzy.py`：全国公共资源交易平台（接口不稳定）。
-3. **合规**：
-   - 遵守目标网站 `robots.txt` 与服务条款；采集仅面向公开公告，限速 0.15s + 随机抖动；
-   - 仅采集公开信息，不采集需登录/授权内容；遵守《数据安全法》《个人信息保护法》。
-4. 本平台展示的信息仅供参考，**招标文件请以各官方平台发布版本为准**（推送链接直达官方原文）。
+### 已接入的 7 个真实信源（全部默认启用，无示例数据）
+
+| # | 采集器 | 用户提供的入口 | 实际采集方式 | 备注 |
+|---|---|---|---|---|
+| 1 | `ccgp_gov` | www.ccgp.gov.cn/cggg/ | 财政部政府采购网主站静态列表 + 详情页 | 中央+地方公开招标/中标公告 |
+| 2 | `ccgp_yunnan` | `http://www.ccgp-yunnan.gov.cn/page/procurement/procurementList.html` | 首页公开接口 `/api/firstpage/firstpage.gghtlist.svc` + `/ggInfo.html` 正文页 | 列表页 bootgrid 接口带滑块行为验证码（返回 406），**不采集该接口**，改用首页同款公开数据 |
+| 3 | `ggzy_yn` | `https://ggzy.yn.gov.cn/homePage#/tradeHall/tradeList` | Vue SPA 官方 JSON 接口 `/ynggfwpt-home-api/`（4 个栏目 + 4 个详情接口） | 政府采购采购公告/中标结果、工程建设招标公告/中标结果 |
+| 4 | `ggzy_yn_km` | `https://ggzy.yn.gov.cn/ynggfwpt-home-web/#/homePage?page=km` | 同上，按昆明地域关键词过滤并扩大翻页 | 昆明分站入口，与省本级源互补，同 guid 由 hash 去重 |
+| 5 | `cebpub` | `https://www.cebpubservice.com/` | 主站静态栏目（平台公告 / 行业动态） | 「全国招标公告公示」检索页有阿里云 WAF + VAPTCHA 滑块人机验证，直连返回 405；**不绕过验证**，只采集公开静态栏目，正文多为图片，已提取原文图片链接 |
+| 6 | `chinalco` | `https://chxz.chinalco.com.cn/gywm/gsgg/` | 静态 CMS 列表（含 `index_N.html` 翻页） | 公告原文为 PDF，详情链接直达 PDF 原件 |
+| 7 | `yn_airport` | `https://hc.ynairport.com/ynjccms//category/purchaseListNew.html?dates=300&categoryId=2&tenderMethod=00&page=1` | 同站静态列表 `otherBulletinList.html` | 原入口列表由 JS 异步填充、服务端 HTML 无条目；详情页正文为内嵌 PDF 阅读器，链接直达官方页 |
+
+**几点实现约定**：
+- 所有源均为官方公开页面/接口，**免密钥、免登录、无需代理**，未绕过任何人机验证或访问控制；
+- 每个入口在 `config.COLLECTOR_SETTINGS` 里保留 `url` 字段，便于逐源核对；
+- 同一公告常在多平台同步发布，`database.upsert_notices()` 在 `hash`（source_id+标题+日期）之外，
+  再做一次「标题 + 发布日期」跨源软去重，避免聚合结果出现重复条目；
+- 新增公告类型 `8 = 行业公告`，用于平台通知/行业动态，不污染招标公告/中标信息等业务分类；
+- 定时任务：7 个源各自每 3 小时左右增量采集（间隔错开 5 分钟避免并发），
+  `ccgp_gov` 另加每天 03:00 全量补采；采集到新增后自动触发订阅推送；
+- 公网冷启动（空库）只跑 `STARTUP_COLLECTORS` 白名单里的轻量源，避免启动超时，
+  其余源由定时任务逐步补全，也可用 `POST /api/collect` 手动触发。
+
+### 备用/示例源（默认关闭）
+- `collectors/seed.py`：示例数据，仅调试兜底；
+- `collectors/ccgp.py`：旧搜索接口（search 子域有反爬，已被 ccgp_gov 替代）；
+- `collectors/ggzy.py`：全国公共资源交易平台（接口不稳定）。
+
+### 合规
+- 遵守目标网站 `robots.txt` 与服务条款；采集仅面向公开公告，逐请求限速 + 随机抖动；
+- 仅采集公开信息，不采集需登录/授权内容，不破解或绕过人机验证；
+- 遵守《数据安全法》《个人信息保护法》。
+- 本平台展示的信息仅供参考，**招标文件请以各官方平台发布版本为准**（推送与详情页链接直达官方原文）。
 
 ## 目录结构
 
@@ -194,7 +219,13 @@ tender-radar/
 ├── init_data.py           # 初始化脚本
 ├── collectors/            # 采集器框架与各信源适配器
 │   ├── base.py            # 基类：限速、代理、重试、字段标准化
-│   ├── ccgp_gov.py        # 政府采购网主站（真实源，默认启用）
+│   ├── __init__.py        # 采集器注册表
+│   ├── ccgp_gov.py        # 中国政府采购网主站
+│   ├── ccgp_yunnan.py     # 云南省政府采购网
+│   ├── ggzy_yn.py         # 云南省公共资源交易信息网（省本级 + 昆明）
+│   ├── cebpub.py          # 中国招标投标公共服务平台
+│   ├── chinalco.py        # 中铝集团·驰宏锌锗
+│   ├── yn_airport.py      # 云南机场集团电子交易平台
 │   ├── seed.py            # 示例数据生成器（默认关闭）
 │   ├── ccgp.py            # 政府采购网旧搜索接口（已弃用）
 │   └── ggzy.py            # 公共资源交易平台（默认关闭）

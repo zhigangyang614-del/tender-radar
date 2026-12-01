@@ -34,26 +34,30 @@ init_db()
 
 # 空库自动灌种子数据：沙箱部署时 data/ 目录不含本地 .db，需保证开箱有内容
 def _ensure_seed_data():
+    """公网冷启动（空库）时只跑白名单里的轻量采集，避免启动超时。
+
+    其余数据源由定时任务在启动后逐步补全，也可用 /api/collect 手动触发。
+    """
     try:
         from database import get_stats
         if get_stats().get("total", 0) == 0:
             from collectors import run_collector
             from database import upsert_notices
-            for name, cfg in config.COLLECTOR_SETTINGS.items():
-                if cfg.get("enabled"):
-                    params = dict(cfg.get("params", {}))
-                    if "count" in cfg and "count" not in params:
-                        params["count"] = cfg["count"]
-                    if not params:
-                        params = {"count": 100}
-                    # 启动灌数要快（沙箱有启动超时），先用小批量保证有内容，
-                    # 后续定时任务会逐步补全。
-                    if name == "ccgp_gov":
-                        params["pages"] = 1
-                        params["max_details"] = 12
-                        params["categories"] = ["gkzb"]
-                    items = run_collector(name, **params)
-                    upsert_notices(items)
+            whitelist = getattr(config, "STARTUP_COLLECTORS", ["ccgp_gov"])
+            for name in whitelist:
+                cfg = config.COLLECTOR_SETTINGS.get(name, {})
+                if not cfg.get("enabled"):
+                    continue
+                params = dict(cfg.get("params", {}))
+                if "count" in cfg and "count" not in params:
+                    params["count"] = cfg["count"]
+                # 启动灌数要快（沙箱有启动超时），先小批量保证有内容
+                if name == "ccgp_gov":
+                    params["pages"] = 1
+                    params["max_details"] = 12
+                    params["categories"] = ["gkzb"]
+                items = run_collector(name, **params)
+                upsert_notices(items)
     except Exception:
         pass
 
@@ -198,9 +202,18 @@ def api_stats():
 
 @app.route("/api/collect", methods=["POST"])
 def api_collect():
-    name = request.json.get("collector", "seed") if request.is_json else "seed"
+    """手动触发采集。默认使用 COLLECTOR_SETTINGS 里的参数，可用 params 覆盖。"""
+    payload = request.get_json(silent=True) or {}
+    name = payload.get("collector", "seed")
     try:
-        items = run_collector(name, count=config.COLLECTOR_SETTINGS.get(name, {}).get("count", 100))
+        cfg = config.COLLECTOR_SETTINGS.get(name, {})
+        params = dict(cfg.get("params", {}))
+        if "count" in cfg and "count" not in params:
+            params["count"] = cfg["count"]
+        if not params:
+            params = {"count": 100}
+        params.update(payload.get("params") or {})
+        items = run_collector(name, **params)
         new = upsert_notices(items)
         log_crawl(name, "success", len(items), new)
         return jsonify({"ok": True, "collector": name, "total": len(items), "new": new})
